@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-07",
+  "updatedAt": "2026-12-08",
   "dailyUsageBuckets": [
     {
       "startDate": "2026-01-29",
@@ -1075,11 +1075,15 @@
     },
     {
       "startDate": "2026-12-06",
-      "tokens": 6373303
+      "tokens": 85533227
     },
     {
       "startDate": "2026-12-07",
-      "tokens": 32413
+      "tokens": 10013580
+    },
+    {
+      "startDate": "2026-12-08",
+      "tokens": 1961504
     }
   ],
   "summary": {
