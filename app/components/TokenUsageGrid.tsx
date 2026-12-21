@@ -429,7 +429,6 @@ export function TokenUsageGrid() {
             <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-subtle">
               <p>
                 {formatContributions(contributionTotal)} in the past year
-                <span className="block text-xs text-subtle">Matches your GitHub profile, including any private activity you choose to show.</span>
               </p>
               <a href="https://github.com/twizshaq" className="text-strong underline underline-offset-4">
                 View on GitHub ↗
