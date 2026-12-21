@@ -18,10 +18,10 @@ type UsageSnapshot = {
 
 type ActivityView = "tokens" | "github";
 
-type GitHubActivity = { updatedAt: string; counts: Record<string, number>; truncated: boolean };
+type GitHubActivity = { startDate: string; updatedAt: string; counts: Record<string, number> };
 
 type UsageCell = {
-  commits: number;
+  contributions: number;
   claudeCodeTokens: number;
   codexTokens: number;
   date: string;
@@ -58,10 +58,10 @@ const views = [
   { id: "github", label: "GitHub Activity" },
 ] as const;
 
-const commitsFormatter = new Intl.NumberFormat("en");
+const contributionsFormatter = new Intl.NumberFormat("en");
 
-function formatCommits(commits: number) {
-  return `${commitsFormatter.format(commits)} ${commits === 1 ? "commit" : "commits"}`;
+function formatContributions(count: number) {
+  return `${contributionsFormatter.format(count)} ${count === 1 ? "contribution" : "contributions"}`;
 }
 
 const monthFormatter = new Intl.DateTimeFormat("en", {
@@ -161,10 +161,14 @@ function buildCells(github?: GitHubActivity): UsageCell[] {
   const latestDate = parseDate(
     github?.updatedAt ?? [codexSnapshot.updatedAt, claudeCodeSnapshot.updatedAt].sort().at(-1)!,
   );
-  const peakCommits = Math.max(0, ...Object.values(github?.counts ?? {}));
-  const gridStart = addDays(startOfWeek(latestDate), -(columnCount - 1) * rowCount);
+  const peakContributions = Math.max(0, ...Object.values(github?.counts ?? {}));
+  const lastWeek = startOfWeek(latestDate);
+  const gridStart = github
+    ? startOfWeek(parseDate(github.startDate))
+    : addDays(lastWeek, -(columnCount - 1) * rowCount);
+  const numberOfColumns = Math.round((lastWeek.getTime() - gridStart.getTime()) / (7 * 86_400_000)) + 1;
 
-  return Array.from({ length: columnCount * rowCount }, (_, index) => {
+  return Array.from({ length: numberOfColumns * rowCount }, (_, index) => {
     const column = Math.floor(index / rowCount);
     const row = index % rowCount;
     const date = formatDate(addDays(gridStart, column * rowCount + row));
@@ -172,15 +176,15 @@ function buildCells(github?: GitHubActivity): UsageCell[] {
     const claudeCodeTokens = claudeCodeByDate.get(date) ?? 0;
     const tokens = codexTokens + claudeCodeTokens;
 
-    const commits = github?.counts[date] ?? 0;
+    const contributions = github?.counts[date] ?? 0;
 
     return {
-      commits,
+      contributions,
       claudeCodeTokens,
       codexTokens,
       date,
       id: `${github ? "github" : "daily"}-${date}`,
-      level: github ? getLevel(commits, peakCommits) : getLevel(tokens, peakTokens),
+      level: github ? getLevel(contributions, peakContributions) : getLevel(tokens, peakTokens),
       tokens,
     };
   });
@@ -214,7 +218,7 @@ export function TokenUsageGrid() {
   const activityAvailable = !isGitHub || Boolean(github);
   const cells = isGitHub && github ? buildCells(github) : tokenCells;
   const monthLabels = buildMonthLabels(cells);
-  const commitTotal = cells.reduce((total, cell) => total + cell.commits, 0);
+  const contributionTotal = cells.reduce((total, cell) => total + cell.contributions, 0);
 
   async function loadGitHub() {
     if (githubLoading) return;
@@ -365,7 +369,7 @@ export function TokenUsageGrid() {
                         activePopup?.id === cell.id ? `${cell.id}-popup` : undefined
                       }
                       aria-label={isGitHub
-                        ? `${formatDisplayDate(cell.date)}: ${formatCommits(cell.commits)}`
+                        ? `${formatDisplayDate(cell.date)}: ${formatContributions(cell.contributions)}`
                         : `${formatDisplayDate(cell.date)}: Codex ${formatTokenUsage(
                         cell.codexTokens,
                       )}, Claude Code ${formatTokenUsage(
@@ -424,7 +428,8 @@ export function TokenUsageGrid() {
           {isGitHub && github ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-subtle">
               <p>
-                {formatCommits(commitTotal)} visible on public default branches{github.truncated ? " (partial history)" : ""}
+                {formatContributions(contributionTotal)} in the past year
+                <span className="block text-xs text-subtle">Matches your GitHub profile, including any private activity you choose to show.</span>
               </p>
               <a href="https://github.com/twizshaq" className="text-strong underline underline-offset-4">
                 View on GitHub ↗
@@ -446,7 +451,7 @@ export function TokenUsageGrid() {
           </p>
           {isGitHub ? (
             <p className="mt-2.5 whitespace-nowrap text-[0.78rem] text-subtle">
-              {formatCommits(activePopup.commits)}
+              {formatContributions(activePopup.contributions)}
             </p>
           ) : (
             <dl className="mt-2.5 grid grid-cols-[auto_auto] gap-x-4 gap-y-1.5 whitespace-nowrap text-[0.78rem] leading-none">

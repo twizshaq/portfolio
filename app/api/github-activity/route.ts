@@ -1,69 +1,51 @@
 import { unstable_cache } from "next/cache";
 
-type CommitSearch = {
-  total_count: number;
-  incomplete_results: boolean;
-  items: Array<{
-    sha: string;
-    author: { login: string } | null;
-    repository: { private: boolean };
-    commit: { author: { date: string } };
-  }>;
-};
+const graphUrl = "https://github.com/users/twizshaq/contributions";
+const dayInMs = 86_400_000;
 
-const username = "twizshaq";
-const pageSize = 100;
-const maxPages = 10;
+function attribute(tag: string, name: string) {
+  return tag.match(new RegExp(`\\s${name}="([^"]+)"`))?.[1];
+}
 
-const getActivity = unstable_cache(async () => {
-  const now = new Date();
-  const since = new Date(now);
-  since.setUTCDate(since.getUTCDate() - 349);
-  const startDate = since.toISOString().slice(0, 10);
-  const updatedAt = now.toISOString().slice(0, 10);
-  const counts = new Map<string, number>();
-  const seen = new Set<string>();
-  const signal = AbortSignal.timeout(9000);
-  let truncated = false;
-
-  for (let page = 1; page <= maxPages; page++) {
-    const url = new URL("https://api.github.com/search/commits");
-    url.search = new URLSearchParams({
-      q: `author:${username} author-date:${startDate}..${updatedAt} is:public`,
-      sort: "author-date",
-      order: "desc",
-      per_page: String(pageSize),
-      page: String(page),
-    }).toString();
-
-    const response = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "shaq-portfolio-activity",
-      },
-      signal,
-    });
-
-    if (!response.ok) throw new Error("GitHub search unavailable");
-    const data = (await response.json()) as CommitSearch;
-    if (data.incomplete_results || !Array.isArray(data.items)) {
-      throw new Error("GitHub search returned incomplete data");
+function parseContributionCalendar(html: string) {
+  // Read only the anonymous day totals GitHub already shows signed out.
+  const datesById = new Map<string, string>();
+  for (const [tag] of html.matchAll(/<td\b[^>]*>/gi)) {
+    const id = attribute(tag, "id");
+    const date = attribute(tag, "data-date");
+    if (id?.startsWith("contribution-day-component-") && date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      datesById.set(id, date);
     }
-    truncated ||= data.total_count > pageSize * maxPages;
-
-    for (const item of data.items) {
-      if (item.repository.private !== false || item.author?.login !== username || seen.has(item.sha)) continue;
-      const day = item.commit.author.date.slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < startDate || day > updatedAt) continue;
-      seen.add(item.sha);
-      counts.set(day, (counts.get(day) ?? 0) + 1);
-    }
-    if (data.items.length < pageSize || page * pageSize >= data.total_count) break;
   }
 
-  return { updatedAt, counts: Object.fromEntries(counts), truncated };
-}, ["public-github-activity-v1"], { revalidate: 3600 });
+  const counts: Record<string, number> = {};
+  for (const [, tag, label] of html.matchAll(/(<tool-tip\b[^>]*>)([^<]*)<\/tool-tip>/gi)) {
+    const id = attribute(tag, "for");
+    const date = id && datesById.get(id);
+    const count = label.trim().match(/^(No|[\d,]+) contributions? on\b/i)?.[1];
+    if (!date || !count) continue;
+    const amount = count.toLowerCase() === "no" ? 0 : Number(count.replaceAll(",", ""));
+    if (Number.isSafeInteger(amount) && amount >= 0) counts[date] = amount;
+  }
+
+  const dates = Object.keys(counts).sort();
+  // Don't show a smaller total if GitHub changes the markup or returns only part of the graph.
+  if (dates.length < 365 || dates.length > 367 || datesById.size !== dates.length ||
+    dates.some((date, index) => index > 0 && Date.parse(date) - Date.parse(dates[index - 1]) !== dayInMs)) {
+    throw new Error("GitHub contribution calendar is incomplete");
+  }
+
+  return { startDate: dates[0], updatedAt: dates[dates.length - 1], counts };
+}
+
+const getActivity = unstable_cache(async () => {
+  const response = await fetch(graphUrl, {
+    headers: { "Accept-Language": "en-US,en;q=0.9" },
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!response.ok) throw new Error("GitHub contribution calendar is unavailable");
+  return parseContributionCalendar(await response.text());
+}, ["public-github-contribution-calendar-v2"], { revalidate: 3600 });
 
 export async function GET() {
   try {
