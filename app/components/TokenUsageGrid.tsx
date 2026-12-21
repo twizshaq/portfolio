@@ -1,7 +1,7 @@
 "use client";
 
 import { Squircle } from "@squircle-js/react";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import claudeCodeUsage from "@/public/claude-code-usage.json";
 import codexUsage from "@/public/codex-usage.json";
 
@@ -16,7 +16,12 @@ type UsageSnapshot = {
   };
 };
 
+type ActivityView = "tokens" | "github";
+
+type GitHubActivity = { updatedAt: string; counts: Record<string, number>; truncated: boolean };
+
 type UsageCell = {
+  commits: number;
   claudeCodeTokens: number;
   codexTokens: number;
   date: string;
@@ -42,6 +47,22 @@ const levelColors = [
   "#81193f", "#a31d4d", "#c6235d",
   "#e92770", "#ff297c", "#ff619f",
 ];
+
+const githubLevelColors = [
+  "#161616", "#0e3020", "#11452b", "#175735", "#1a6b3d",
+  "#207f47", "#2b9b56", "#40b76e", "#65d78c",
+];
+
+const views = [
+  { id: "tokens", label: "AI Tokens" },
+  { id: "github", label: "GitHub Activity" },
+] as const;
+
+const commitsFormatter = new Intl.NumberFormat("en");
+
+function formatCommits(commits: number) {
+  return `${commitsFormatter.format(commits)} ${commits === 1 ? "commit" : "commits"}`;
+}
 
 const monthFormatter = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -127,7 +148,7 @@ function getLevel(tokens: number, peakTokens: number) {
   return Math.max(1, Math.ceil(intensity * (levelColors.length - 1)));
 }
 
-function buildCells(): UsageCell[] {
+function buildCells(github?: GitHubActivity): UsageCell[] {
   const codexByDate = getUsageByDate(codexSnapshot);
   const claudeCodeByDate = getUsageByDate(claudeCodeSnapshot);
   const allDates = new Set([...codexByDate.keys(), ...claudeCodeByDate.keys()]);
@@ -138,8 +159,9 @@ function buildCells(): UsageCell[] {
     ),
   );
   const latestDate = parseDate(
-    [codexSnapshot.updatedAt, claudeCodeSnapshot.updatedAt].sort().at(-1)!,
+    github?.updatedAt ?? [codexSnapshot.updatedAt, claudeCodeSnapshot.updatedAt].sort().at(-1)!,
   );
+  const peakCommits = Math.max(0, ...Object.values(github?.counts ?? {}));
   const gridStart = addDays(startOfWeek(latestDate), -(columnCount - 1) * rowCount);
 
   return Array.from({ length: columnCount * rowCount }, (_, index) => {
@@ -150,12 +172,15 @@ function buildCells(): UsageCell[] {
     const claudeCodeTokens = claudeCodeByDate.get(date) ?? 0;
     const tokens = codexTokens + claudeCodeTokens;
 
+    const commits = github?.counts[date] ?? 0;
+
     return {
+      commits,
       claudeCodeTokens,
       codexTokens,
       date,
-      id: `daily-${date}`,
-      level: getLevel(tokens, peakTokens),
+      id: `${github ? "github" : "daily"}-${date}`,
+      level: github ? getLevel(commits, peakCommits) : getLevel(tokens, peakTokens),
       tokens,
     };
   });
@@ -174,12 +199,55 @@ function buildMonthLabels(cells: UsageCell[]): string[] {
     .filter(Boolean);
 }
 
+const tokenCells = buildCells();
+
 export function TokenUsageGrid() {
+  const [view, setView] = useState<ActivityView>("tokens");
+  const [github, setGithub] = useState<GitHubActivity>();
+  const [githubLoading, setGithubLoading] = useState(false);
+  const [githubError, setGithubError] = useState(false);
+  const tabRefs = useRef<Partial<Record<ActivityView, HTMLButtonElement | null>>>({});
   const [activePopup, setActivePopup] = useState<ActiveUsagePopup | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [edgeMask, setEdgeMask] = useState<string>();
-  const cells = buildCells();
+  const isGitHub = view === "github";
+  const activityAvailable = !isGitHub || Boolean(github);
+  const cells = isGitHub && github ? buildCells(github) : tokenCells;
   const monthLabels = buildMonthLabels(cells);
+  const commitTotal = cells.reduce((total, cell) => total + cell.commits, 0);
+
+  async function loadGitHub() {
+    if (githubLoading) return;
+    setGithubLoading(true);
+    setGithubError(false);
+    try {
+      const response = await fetch("/api/github-activity");
+      if (!response.ok) throw new Error("GitHub unavailable");
+      setGithub((await response.json()) as GitHubActivity);
+    } catch {
+      setGithubError(true);
+    } finally {
+      setGithubLoading(false);
+    }
+  }
+
+  function selectTab(next: ActivityView) {
+    setActivePopup(null);
+    setView(next);
+    if (next === "github" && !github && !githubLoading) void loadGitHub();
+  }
+
+  function handleTabKeys(event: KeyboardEvent<HTMLButtonElement>) {
+    let next: ActivityView;
+    if (event.key === "Home") next = "tokens";
+    else if (event.key === "End") next = "github";
+    else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      next = view === "tokens" ? "github" : "tokens";
+    } else return;
+    event.preventDefault();
+    selectTab(next);
+    tabRefs.current[next]?.focus();
+  }
 
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -209,7 +277,7 @@ export function TokenUsageGrid() {
       observer.disconnect();
       scroller.removeEventListener("scroll", updateEdges);
     };
-  }, []);
+  }, [activityAvailable, view]);
 
   function showPopup(cell: UsageCell, element: HTMLElement) {
     const rect = element.getBoundingClientRect();
@@ -240,70 +308,129 @@ export function TokenUsageGrid() {
   return (
     <section className="mt-20 w-[800px] max-w-[90vw]">
       <div className="mt-6">
-        <div className="flex items-end justify-between gap-5 sm:gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
           <h2 className="text-[1.45rem] font-semibold leading-none text-strong">
-            Token Activity
+            Activity
           </h2>
-
-          <p className="shrink-0 text-[1rem] leading-none text-strong">
-            Daily
-          </p>
+          <div role="tablist" aria-label="Activity type" className="inline-flex gap-1 rounded-full border border-line p-1">
+            {views.map(({ id, label }) => (
+              <button
+                key={id}
+                ref={(element) => { tabRefs.current[id] = element; }}
+                id={`activity-tab-${id}`}
+                type="button"
+                role="tab"
+                aria-selected={view === id}
+                aria-controls={`activity-panel-${id}`}
+                tabIndex={view === id ? 0 : -1}
+                onClick={() => selectTab(id)}
+                onKeyDown={handleTabKeys}
+                className={`rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors outline-offset-2 focus-visible:outline-2 sm:px-4 sm:text-sm ${
+                  view === id ? "bg-button text-button-text" : "text-subtle hover:bg-strong/10 hover:text-strong"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div
-          ref={scrollRef}
-          className="token-scrollbar-hidden mt-7 overflow-x-auto pb-1"
-          dir="rtl"
-          style={{ maskImage: edgeMask, WebkitMaskImage: edgeMask }}
+          hidden
+          id={`activity-panel-${isGitHub ? "tokens" : "github"}`}
+          role="tabpanel"
+          aria-labelledby={`activity-tab-${isGitHub ? "tokens" : "github"}`}
+        />
+        <div
+          key={view}
+          id={`activity-panel-${view}`}
+          role="tabpanel"
+          aria-labelledby={`activity-tab-${view}`}
         >
-          <div className="w-max" dir="ltr">
-            <div className="grid grid-flow-col grid-rows-7 gap-[7px]">
-              {cells.map((cell) => (
-                <button
-                  id={cell.id}
-                  key={cell.id}
-                  type="button"
-                  aria-describedby={
-                    activePopup?.id === cell.id ? `${cell.id}-popup` : undefined
-                  }
-                  aria-label={`${formatDisplayDate(cell.date)}: Codex ${formatTokenUsage(
-                    cell.codexTokens,
-                  )}, Claude Code ${formatTokenUsage(
-                    cell.claudeCodeTokens,
-                  )}, total ${formatTokenUsage(cell.tokens)}`}
-                  className="group h-4 w-4 touch-manipulation border-0 bg-transparent p-0 outline-none cursor-default"
-                  onPointerEnter={(event) => handlePointerEnter(cell, event)}
-                  onPointerLeave={handlePointerLeave}
-                >
-                  <Squircle
-                    aria-hidden="true"
-                    className="h-4 w-4 transition duration-150 group-hover:ring-1 group-hover:ring-strong/0"
-                    style={{ backgroundColor: levelColors[cell.level] }}
-                    cornerRadius={4}
-                    cornerSmoothing={1}
-                    height={16}
-                    width={16}
-                  />
-                </button>
-              ))}
-            </div>
-
+          {activityAvailable ? (
             <div
-              className="mt-4 grid text-center text-[1rem] font-medium leading-none text-faint"
-              style={{
-                gridTemplateColumns: `repeat(${monthLabels.length}, minmax(0, 1fr))`,
-              }}
+              ref={scrollRef}
+              className="token-scrollbar-hidden mt-7 overflow-x-auto pb-1"
+              dir="rtl"
+              style={{ maskImage: edgeMask, WebkitMaskImage: edgeMask }}
             >
-              {monthLabels.map((month, index) => (
-                <span
-                  key={`${index}-${month}`} 
-                  className="min-w-0"
+              <div className="w-max" dir="ltr">
+                <div className="grid grid-flow-col grid-rows-7 gap-[7px]">
+                  {cells.map((cell) => (
+                    <button
+                      id={cell.id}
+                      key={cell.id}
+                      type="button"
+                      aria-describedby={
+                        activePopup?.id === cell.id ? `${cell.id}-popup` : undefined
+                      }
+                      aria-label={isGitHub
+                        ? `${formatDisplayDate(cell.date)}: ${formatCommits(cell.commits)}`
+                        : `${formatDisplayDate(cell.date)}: Codex ${formatTokenUsage(
+                        cell.codexTokens,
+                      )}, Claude Code ${formatTokenUsage(
+                        cell.claudeCodeTokens,
+                      )}, total ${formatTokenUsage(cell.tokens)}`}
+                      className="group h-4 w-4 cursor-default touch-manipulation rounded-[4px] border-0 bg-transparent p-0 focus-visible:outline-1"
+                      onPointerEnter={(event) => handlePointerEnter(cell, event)}
+                      onPointerLeave={handlePointerLeave}
+                      onFocus={(event) => showPopup(cell, event.currentTarget)}
+                      onBlur={() => setActivePopup(null)}
+                      onClick={(event) => showPopup(cell, event.currentTarget)}
+                      onKeyDown={(event) => { if (event.key === "Escape") setActivePopup(null); }}
+                    >
+                      <Squircle
+                        aria-hidden="true"
+                        className="h-4 w-4 transition duration-150 group-hover:ring-1 group-hover:ring-strong/0"
+                        style={{ backgroundColor: (isGitHub ? githubLevelColors : levelColors)[cell.level] }}
+                        cornerRadius={4}
+                        cornerSmoothing={1}
+                        height={16}
+                        width={16}
+                      />
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className="mt-4 grid text-center text-[1rem] font-medium leading-none text-faint"
+                  style={{
+                    gridTemplateColumns: `repeat(${monthLabels.length}, minmax(0, 1fr))`,
+                  }}
                 >
-                  {month}
-                </span>
-              ))}
+                  {monthLabels.map((month, index) => (
+                    <span
+                      key={`${index}-${month}`}
+                      className="min-w-0"
+                    >
+                      {month}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="mt-7 flex min-h-40 items-center text-sm text-subtle">
+              {githubError ? (
+                <p role="status">
+                  GitHub activity couldn’t load.{" "}
+                  <button type="button" className="underline underline-offset-4" onClick={() => void loadGitHub()}>Try again</button>
+                </p>
+              ) : (
+                <p role="status">Loading GitHub activity…</p>
+              )}
+            </div>
+          )}
+          {isGitHub && github ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-subtle">
+              <p>
+                {formatCommits(commitTotal)} visible on public default branches{github.truncated ? " (partial history)" : ""}
+              </p>
+              <a href="https://github.com/twizshaq" className="text-strong underline underline-offset-4">
+                View on GitHub ↗
+              </a>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -317,22 +444,28 @@ export function TokenUsageGrid() {
           <p className="whitespace-nowrap text-[0.82rem] font-semibold leading-none text-strong">
             {formatDisplayDate(activePopup.date)}
           </p>
-          <dl className="mt-2.5 grid grid-cols-[auto_auto] gap-x-4 gap-y-1.5 whitespace-nowrap text-[0.78rem] leading-none">
-            <dt className="text-subtle">Codex</dt>
-            <dd className="text-right tabular-nums text-subtle">
-              {formatTokenUsage(activePopup.codexTokens)}
-            </dd>
-            <dt className="text-subtle">Claude Code</dt>
-            <dd className="text-right tabular-nums text-subtle">
-              {formatTokenUsage(activePopup.claudeCodeTokens)}
-            </dd>
-            <dt className="mt-0.5 border-t border-line pt-1.5 font-semibold text-strong">
-              Total
-            </dt>
-            <dd className="mt-0.5 border-t border-line pt-1.5 text-right font-semibold tabular-nums text-strong">
-              {formatTokenUsage(activePopup.tokens)}
-            </dd>
-          </dl>
+          {isGitHub ? (
+            <p className="mt-2.5 whitespace-nowrap text-[0.78rem] text-subtle">
+              {formatCommits(activePopup.commits)}
+            </p>
+          ) : (
+            <dl className="mt-2.5 grid grid-cols-[auto_auto] gap-x-4 gap-y-1.5 whitespace-nowrap text-[0.78rem] leading-none">
+              <dt className="text-subtle">Codex</dt>
+              <dd className="text-right tabular-nums text-subtle">
+                {formatTokenUsage(activePopup.codexTokens)}
+              </dd>
+              <dt className="text-subtle">Claude Code</dt>
+              <dd className="text-right tabular-nums text-subtle">
+                {formatTokenUsage(activePopup.claudeCodeTokens)}
+              </dd>
+              <dt className="mt-0.5 border-t border-line pt-1.5 font-semibold text-strong">
+                Total
+              </dt>
+              <dd className="mt-0.5 border-t border-line pt-1.5 text-right font-semibold tabular-nums text-strong">
+                {formatTokenUsage(activePopup.tokens)}
+              </dd>
+            </dl>
+          )}
         </div>
       ) : null}
     </section>
