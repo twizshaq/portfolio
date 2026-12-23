@@ -147,17 +147,17 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
 .intro-copy p + p { margin-top: 17px; }
 .intro-copy em { color: var(--strong); font-family: Georgia, serif; font-size: 1.05em; }
 /* Distinguish the link from the location without underlining its icon. */
-.island-note, .taste-link {
+.island-note, .current-project {
   color: var(--strong);
   font-weight: 600;
 }
-.taste-link-text {
+.current-project span {
   text-decoration: underline dotted;
   text-underline-offset: .2em;
 }
-.island-name, .taste-link { white-space: nowrap; }
+.island-name, .current-project { white-space: nowrap; }
 /* Align the icon independently so the link text shares the sentence baseline. */
-.taste-link img {
+.current-project img {
   display: inline-block;
   width: 1.35em;
   height: 1.35em;

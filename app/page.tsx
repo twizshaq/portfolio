@@ -2,11 +2,32 @@ import Image from "next/image";
 import { DraggableMediaLayer } from "./components/DraggableMediaLayer";
 import { TokenUsageGrid } from "./components/TokenUsageGrid";
 
-// Share the URL and icon between the intro and the project entry.
-const tasteBarbados = {
-  href: "https://tastebarbados.app",
-  icon: "/projects/taste-barbados-icon.png",
+// The intro and project list both link to Wuna’s public studio profile.
+const wuna = {
+  id: "wuna",
+  name: "Wuna",
+  href: "https://www.wuna.studio/studio",
+  icon: "/projects/wuna-icon.png",
+  description: "Our two-person studio in Barbados builds websites, apps, and prototypes.",
 };
+
+const projects = [
+  {
+    id: "taste-barbados",
+    name: "Taste Barbados",
+    href: "https://tastebarbados.app",
+    icon: "/projects/taste-barbados-icon.png",
+    description: "Find local cafés, rum shops, food trucks, and restaurants across Barbados.",
+  },
+  {
+    id: "taulu",
+    name: "Taulu",
+    href: "https://wuna-taulu.vercel.app",
+    icon: "/projects/taulu-icon.png",
+    description: "A private tool we use to compare two drafts of a website and merge the best parts.",
+  },
+  wuna,
+];
 
 export default function Home() {
   return (
@@ -59,9 +80,9 @@ export default function Home() {
             <p>I like taking an idea, pulling it apart, and figuring out how to make it <em>simple, useful, and a little more human.</em></p>
             <p>
               currently building{" "}
-              <a href={tasteBarbados.href} target="_blank" rel="noreferrer" className="taste-link">
-                <Image src={tasteBarbados.icon} alt="" width={23} height={23} />
-                <span className="taste-link-text">Taste Barbados</span>
+              <a href={wuna.href} target="_blank" rel="noreferrer" className="current-project">
+                <Image src={wuna.icon} alt="" width={23} height={23} />
+                <span>{wuna.name}</span>
               </a>
             </p>
           </div>
@@ -69,23 +90,23 @@ export default function Home() {
 
         <section className="projects" aria-labelledby="projects-title">
           <h2 id="projects-title">Projects</h2>
-          {/* Link directly to the project so the entry needs no modal state. */}
-          <a
-            className="project-entry"
-            href={tasteBarbados.href}
-            target="_blank"
-            rel="noreferrer"
-            aria-labelledby="taste-barbados-title"
-            aria-describedby="taste-barbados-description"
-          >
-            <Image src={tasteBarbados.icon} alt="" width={40} height={40} />
-            <div>
-              <h3 id="taste-barbados-title">Taste Barbados</h3>
-              <p id="taste-barbados-description">
-                Find local cafés, rum shops, food trucks, and restaurants across Barbados.
-              </p>
-            </div>
-          </a>
+          {projects.map(({ id, name, href, icon, description }) => (
+            <a
+              key={id}
+              className="project-entry"
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              aria-labelledby={`${id}-title`}
+              aria-describedby={`${id}-description`}
+            >
+              <Image src={icon} alt="" width={40} height={40} />
+              <div>
+                <h3 id={`${id}-title`}>{name}</h3>
+                <p id={`${id}-description`}>{description}</p>
+              </div>
+            </a>
+          ))}
         </section>
 
         <div id="activity" className="activity-wrap">
