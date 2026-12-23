@@ -68,6 +68,14 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+@layer base {
+  /* Give every enabled button a pointer while allowing drag and disabled states. */
+  button:enabled,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
 .token-scrollbar-hidden {
   scrollbar-width: none;
 }

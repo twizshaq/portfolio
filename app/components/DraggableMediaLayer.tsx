@@ -479,7 +479,7 @@ export function DraggableMediaLayer({
             key={item.id}
             type="button"
             aria-label={`Move ${item.alt}`}
-            className="group pointer-events-auto absolute grid grid-cols-1 grid-rows-1 touch-none cursor-grab place-items-center border-0 bg-transparent p-0 active:cursor-grabbing"
+            className="group pointer-events-auto absolute grid grid-cols-1 grid-rows-1 touch-none place-items-center border-0 bg-transparent p-0 active:cursor-grabbing"
             style={{
               height: itemHeight,
               left: position.x,

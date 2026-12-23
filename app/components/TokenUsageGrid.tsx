@@ -1,7 +1,7 @@
 "use client";
 
 import { Squircle } from "@squircle-js/react";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import claudeCodeUsage from "@/public/claude-code-usage.json";
 import codexUsage from "@/public/codex-usage.json";
 
@@ -31,8 +31,7 @@ type UsageCell = {
 };
 
 type ActiveUsagePopup = UsageCell & {
-  x: number;
-  y: number;
+  anchor: HTMLElement;
 };
 
 const codexSnapshot = codexUsage as UsageSnapshot;
@@ -212,6 +211,7 @@ export function TokenUsageGrid() {
   const [githubError, setGithubError] = useState(false);
   const tabRefs = useRef<Partial<Record<ActivityView, HTMLButtonElement | null>>>({});
   const [activePopup, setActivePopup] = useState<ActiveUsagePopup | null>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [edgeMask, setEdgeMask] = useState<string>();
   const isGitHub = view === "github";
@@ -283,14 +283,52 @@ export function TokenUsageGrid() {
     };
   }, [activityAvailable, view]);
 
-  function showPopup(cell: UsageCell, element: HTMLElement) {
-    const rect = element.getBoundingClientRect();
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    const scroller = scrollRef.current;
+    if (!activePopup || !popup || !scroller) return;
+    const { anchor } = activePopup;
+    const header = document.querySelector(".site-header");
 
-    setActivePopup({
-      ...cell,
-      x: rect.left + rect.width / 2,
-      y: rect.top,
-    });
+    function positionPopup() {
+      if (!popup || !scroller) return;
+      const cell = anchor.getBoundingClientRect();
+      const grid = scroller.getBoundingClientRect();
+      const headerBottom = header?.getBoundingClientRect().bottom ?? 0;
+      const { width, height } = popup.getBoundingClientRect();
+      const gap = 12;
+
+      // A resize can move the selected square outside the visible grid.
+      if (cell.right <= grid.left || cell.left >= grid.right ||
+          cell.bottom <= headerBottom || cell.top >= window.innerHeight) {
+        setActivePopup(null);
+        return;
+      }
+
+      // Center when possible, shifting inward at the sides and below the fixed header.
+      const left = cell.left + (cell.width - width) / 2;
+      const above = cell.top - height - gap;
+      const top = above >= headerBottom + gap ? above : cell.bottom + gap;
+      popup.style.left = `${Math.max(gap, Math.min(left, document.documentElement.clientWidth - width - gap))}px`;
+      popup.style.top = `${Math.min(top, window.innerHeight - height - gap)}px`;
+    }
+
+    // Capture scroll events from both the page and the horizontally scrolling grid.
+    const dismissPopup = () => setActivePopup(null);
+    positionPopup();
+    const observer = new ResizeObserver(positionPopup);
+    observer.observe(popup);
+    window.addEventListener("resize", positionPopup);
+    window.addEventListener("scroll", dismissPopup, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", positionPopup);
+      window.removeEventListener("scroll", dismissPopup, true);
+    };
+  }, [activePopup]);
+
+  function showPopup(cell: UsageCell, anchor: HTMLElement) {
+    setActivePopup({ ...cell, anchor });
   }
 
   function handlePointerEnter(
@@ -316,7 +354,14 @@ export function TokenUsageGrid() {
           <h2 className="text-[1.45rem] font-semibold leading-none text-strong">
             Activity
           </h2>
-          <div role="tablist" aria-label="Activity type" className="inline-flex gap-1 rounded-full border border-line p-1">
+          <div role="tablist" aria-label="Activity type" className="inline-grid grid-cols-2 rounded-full border border-line p-1">
+            {/* Share the first grid cell so the pill travels exactly one tab width. */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none col-start-1 row-start-1 rounded-full bg-button motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out ${
+                isGitHub ? "translate-x-full" : "translate-x-0"
+              }`}
+            />
             {views.map(({ id, label }) => (
               <button
                 key={id}
@@ -329,8 +374,10 @@ export function TokenUsageGrid() {
                 tabIndex={view === id ? 0 : -1}
                 onClick={() => selectTab(id)}
                 onKeyDown={handleTabKeys}
-                className={`rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap transition-colors outline-offset-2 focus-visible:outline-2 sm:px-4 sm:text-sm ${
-                  view === id ? "bg-button text-button-text" : "text-subtle hover:bg-strong/10 hover:text-strong"
+                className={`relative row-start-1 rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap motion-safe:transition-colors outline-offset-2 focus-visible:outline-2 sm:px-4 sm:text-sm ${
+                  id === "tokens" ? "col-start-1" : "col-start-2"
+                } ${
+                  view === id ? "text-button-text" : "text-subtle hover:text-strong"
                 }`}
               >
                 {label}
@@ -375,7 +422,7 @@ export function TokenUsageGrid() {
                       )}, Claude Code ${formatTokenUsage(
                         cell.claudeCodeTokens,
                       )}, total ${formatTokenUsage(cell.tokens)}`}
-                      className="group h-4 w-4 cursor-default touch-manipulation rounded-[4px] border-0 bg-transparent p-0 focus-visible:outline-1"
+                      className="group h-4 w-4 touch-manipulation rounded-[4px] border-0 bg-transparent p-0 focus-visible:outline-1"
                       onPointerEnter={(event) => handlePointerEnter(cell, event)}
                       onPointerLeave={handlePointerLeave}
                       onFocus={(event) => showPopup(cell, event.currentTarget)}
@@ -431,7 +478,7 @@ export function TokenUsageGrid() {
                 {formatContributions(contributionTotal)} in the past year
               </p>
               <a href="https://github.com/twizshaq" className="text-strong underline underline-offset-4">
-                View on GitHub ↗
+                View on GitHub
               </a>
             </div>
           ) : null}
@@ -440,10 +487,10 @@ export function TokenUsageGrid() {
 
       {activePopup ? (
         <div
+          ref={popupRef}
           id={`${activePopup.id}-popup`}
           role="tooltip"
-          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-[calc(100%+0.7rem)] rounded-[16px] border border-line bg-popover px-3 py-2 text-left shadow-[0_14px_40px_var(--shadow)]"
-          style={{ left: activePopup.x, top: activePopup.y }}
+          className="pointer-events-none fixed z-50 w-max rounded-[16px] border border-line bg-popover px-3 py-2 text-left shadow-[0_14px_40px_var(--shadow)]"
         >
           <p className="whitespace-nowrap text-[0.82rem] font-semibold leading-none text-strong">
             {formatDisplayDate(activePopup.date)}
