@@ -7,7 +7,7 @@ const wuna = {
   id: "wuna",
   name: "Wuna",
   href: "https://www.wuna.studio/studio",
-  icon: "/projects/wuna-icon.png",
+  icon: "/projects/wuna-mark.svg",
   description: "Our two-person studio in Barbados builds websites, apps, and prototypes.",
 };
 

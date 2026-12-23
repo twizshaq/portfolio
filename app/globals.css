@@ -188,6 +188,13 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
   flex: none;
   border-radius: 9px;
 }
+/* Keep the transparent Wuna mark at its original proportions in both icon sizes. */
+.current-project img,
+.project-entry img[src$="wuna-mark.svg"] {
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 0;
+}
 .project-entry h3 {
   color: var(--strong);
   font-size: 15px;
