@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2027-01-01",
   "dailyUsageBuckets": [
     {
       "startDate": "2026-01-29",
@@ -1171,10 +1171,18 @@
     },
     {
       "startDate": "2026-12-30",
-      "tokens": 15294049
+      "tokens": 41470421
+    },
+    {
+      "startDate": "2026-12-31",
+      "tokens": 284402434
+    },
+    {
+      "startDate": "2027-01-01",
+      "tokens": 9639341
     }
   ],
   "summary": {
-    "peakDailyTokens": 155697355
+    "peakDailyTokens": 284402434
   }
 }
